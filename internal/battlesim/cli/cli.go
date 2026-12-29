@@ -22,6 +22,8 @@ Usage:
   h3sim run --scenario X.json [--ascii] [--log events.jsonl] [--out result.json]
             [--width N] [--height N] [--cell-width N] [--frame file.json]
   h3sim h3m-info <path> [--json]
+  h3sim frame <map.h3m> [--hero x,y,z] [--stats] [--deploy] [--size WxH] [--json]
+  h3sim gh-demo --map <map.h3m> [--hero x,y,z]
   h3sim version
 `
 
@@ -44,6 +46,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return h3mInfoCommand(args[1:], stdout, stderr)
 	case "frame":
 		return frameCommand(args[1:], stdout, stderr)
+	case "gh-demo":
+		return ghDemoCommand(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "h3sim: unknown command %q\n%s", args[0], usageText)
 		return 2
