@@ -54,3 +54,13 @@
 2026-12-29 从 `nickhuang99/gopi` 的 `cmd/h3sim`、`internal/battlesim`、
 `devdoc/battlesim-demo.md`、`devdoc/h3sim-go-design.md`、`scripts/battlesim-demo-repro.sh`
 整体迁出（操作员指示：模拟器不该放在 gopi 框架仓里）。
+
+## Built with gopi
+
+`gohe` was built by gopi workers — each task filed as a ledger row, run in its
+own isolated checkout, and merged back. The ledger, isolated work grounds and
+distilled memory are what let the simulation, its design notes and its
+reproducible comparison harness be developed and maintained together.
+
+- [gopi](https://github.com/nickhuang99/gopi) — single-binary, ledger-driven
+  agent harness (中文说明见该仓 README).
