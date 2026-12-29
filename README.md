@@ -20,6 +20,29 @@
     ./bin/h3sim run --scenario internal/battlesim/scenario/testdata/complex-demo.json --ascii
     ./bin/h3sim run --scenario internal/battlesim/scenario/testdata/complex-demo.json --ascii --trace --log /tmp/events.jsonl --out /tmp/result.json
 
+
+### 取景框 frame（GH R2）
+
+scenario JSON 可带 `frame` 段（从战略地图切出的 19×33 取景框）：它决定战场尺寸，
+`blocked` 格转成 `battle.Options.Obstacles`，`--ascii` 里画 ` # `（边列 x=0/w-1 仍是 `###`，frame 里落在边列的 blocked 会被忽略）。
+
+```json
+{"sideA":[[13,10]],"sideB":[[1,100]],"max_rounds":50,
+ "frame":{"width":19,"height":33,"x0":118,"y0":106,"cells":[[{"x":118,"y":106,"blocked":true}, ...], ...]}}
+```
+
+`frame` 的三种写法：
+- `cells`：战略地图快照 `cells[y][x] = {x,y,blocked,...}`（坐标是地图坐标，用 frame 的 `x0/y0` 归位）
+- `blocked: [hex 索引, ...]`：线性 hex 下标 `y*width+x`
+- `blocked: ["########....##", ...]`：`height` 条 `width` 字符的行字符串（`#` 或 `1` = 阻挡）
+
+命令行也可以单独给：`./bin/h3sim run --scenario X.json --frame frame.json --ascii`
+（`frame.json` 接受上面的 `{"frame":{...},"cells":...}` 快照或裸 frame 对象；与 scenario 里的
+`width/height`/`--width/--height` 冲突时报错，不静默覆盖）。不传 frame 时行为与之前逐字节相同。
+
+样例：`internal/battlesim/scenario/testdata/frame-adiado-127-122-19x33.json`（Adiado 真图取景）
+与 `frame-scenario.json`（带 frame 的完整场景）。
+
 ## 测试
 
     go test ./internal/battlesim/...

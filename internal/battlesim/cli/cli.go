@@ -20,7 +20,7 @@ const usageText = `h3sim — zero-dependency Heroes III Quick-Battle simulator (
 
 Usage:
   h3sim run --scenario X.json [--ascii] [--log events.jsonl] [--out result.json]
-            [--width N] [--height N] [--cell-width N]
+            [--width N] [--height N] [--cell-width N] [--frame file.json]
   h3sim version
 `
 
@@ -56,6 +56,7 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 	logPath := fs.String("log", "", "write the JSONL event stream to this file ('-' writes stdout)")
 	traceFlag := fs.Bool("trace", false, "emit battle_start + per-round snapshot events (alive stacks qty/HP/pos, per-side totals) in the JSONL log")
 	outPath := fs.String("out", "", "write the result JSON to this file instead of stdout")
+	framePath := fs.String("frame", "", "strategic-map frame JSON ({"+"\"frame\":{width,height,x0,y0},\"cells\":...}"+" or {width,height,x0,y0,blocked}); its width/height size the battlefield and blocked cells become obstacles")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -97,8 +98,16 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 
 	var observe func(b *battle.Battle, phase string)
 
-	if *widthFlag != 0 || *heightFlag != 0 || *cellWidthFlag != 0 || *traceFlag {
-		data, err = applyOverrides(data, *widthFlag, *heightFlag, *cellWidthFlag, *traceFlag)
+	var frameRaw []byte
+	if *framePath != "" {
+		frameRaw, err = os.ReadFile(*framePath)
+		if err != nil {
+			fmt.Fprintf(stderr, "h3sim run: reading frame: %v\n", err)
+			return 1
+		}
+	}
+	if *widthFlag != 0 || *heightFlag != 0 || *cellWidthFlag != 0 || *traceFlag || frameRaw != nil {
+		data, err = applyOverrides(data, *widthFlag, *heightFlag, *cellWidthFlag, *traceFlag, frameRaw)
 		if err != nil {
 			fmt.Fprintf(stderr, "h3sim run: %v\n", err)
 			return 2
@@ -146,7 +155,7 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 // (a JSON object) before scenario.Run parses it — the ONE validation path
 // (hexgrid.NewField) stays in scenario.Options, so an illegal size is refused
 // with its cause instead of silently falling back to 17x11.
-func applyOverrides(data []byte, width, height, cellWidth int, trace bool) ([]byte, error) {
+func applyOverrides(data []byte, width, height, cellWidth int, trace bool, frameRaw []byte) ([]byte, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("scenario JSON: %w", err)
@@ -176,6 +185,17 @@ func applyOverrides(data []byte, width, height, cellWidth int, trace bool) ([]by
 	}
 	if trace {
 		doc["trace"] = json.RawMessage("true")
+	}
+	if frameRaw != nil {
+		fr, err := scenario.ParseFrame(frameRaw)
+		if err != nil {
+			return nil, err
+		}
+		canon, err := fr.Canonical()
+		if err != nil {
+			return nil, err
+		}
+		doc["frame"] = json.RawMessage(canon)
 	}
 	out, err := json.Marshal(doc)
 	if err != nil {

@@ -48,6 +48,10 @@ type Spec struct {
 	// CellWidth is the console cell pitch (optional; 0 = default 4).
 	CellWidth  int `json:"cell_width,omitempty"`
 	CellWidth2 int `json:"cellwidth,omitempty"`
+	// Frame is an optional strategic-map viewport (GH 取景框): its width and
+	// height size the battlefield (unless width/height are given explicitly)
+	// and its blocked cells become battle.Options.Obstacles. See Frame.
+	Frame *Frame `json:"frame,omitempty"`
 }
 
 // ParseSpec decodes scenario JSON bytes.
@@ -85,6 +89,24 @@ func (s *Spec) Options() (battle.Options, error) {
 		Width:  firstInt(s.Width, s.Width2),
 		Height: firstInt(s.Height, s.Height2),
 	}
+	var obstacles []hexgrid.Hex
+	if s.Frame != nil {
+		if s.Frame.Width <= 0 || s.Frame.Height <= 0 {
+			return battle.Options{}, fmt.Errorf("frame: width=%d height=%d must be positive", s.Frame.Width, s.Frame.Height)
+		}
+		if geom.Width != 0 && geom.Width != s.Frame.Width {
+			return battle.Options{}, fmt.Errorf("frame: width %d conflicts with battlefield width %d", s.Frame.Width, geom.Width)
+		}
+		if geom.Height != 0 && geom.Height != s.Frame.Height {
+			return battle.Options{}, fmt.Errorf("frame: height %d conflicts with battlefield height %d", s.Frame.Height, geom.Height)
+		}
+		geom.Width, geom.Height = s.Frame.Width, s.Frame.Height
+		obs, oerr := s.Frame.Obstacles()
+		if oerr != nil {
+			return battle.Options{}, oerr
+		}
+		obstacles = obs
+	}
 	field, ferr := hexgrid.NewField(geom)
 	if ferr != nil {
 		return battle.Options{}, fmt.Errorf("battlefield: %w", ferr)
@@ -103,6 +125,7 @@ func (s *Spec) Options() (battle.Options, error) {
 		FormationB: firstString(s.FormationB, s.FormationB2, "loose"),
 		MaxRounds:  s.MaxRounds,
 		Field:      field,
+		Obstacles:  obstacles,
 		CellWidth:  cellWidth,
 		Trace:      s.Trace,
 	}

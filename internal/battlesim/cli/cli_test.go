@@ -169,3 +169,125 @@ func TestRunCLICustomFieldFlags(t *testing.T) {
 		}
 	}
 }
+
+// parseAsciiGrid reads the first rendered grid ("battle start") of --ascii
+// output into fh rows of fw three-character tokens. A row line is
+// "y=%2d " (5 chars), an optional 1-char indent on odd y, then tokens at a
+// fixed 4-char pitch (3-char token + 1-char gutter).
+func parseAsciiGrid(t *testing.T, out string, fw, fh int) [][]string {
+	t.Helper()
+	var grid [][]string
+	for _, ln := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(ln, "y=") {
+			if len(grid) > 0 {
+				break
+			}
+			continue
+		}
+		y := len(grid)
+		rest := ln[5:]
+		if y%2 == 1 {
+			rest = rest[1:]
+		}
+		row := make([]string, 0, fw)
+		for x := 0; x < fw; x++ {
+			p := x * 4
+			if p+3 > len(rest) {
+				t.Fatalf("row %d truncated at cell %d: %q", y, x, ln)
+			}
+			row = append(row, rest[p:p+3])
+		}
+		grid = append(grid, row)
+	}
+	if len(grid) != fh {
+		t.Fatalf("rendered rows = %d, want %d", len(grid), fh)
+	}
+	return grid
+}
+
+func TestRunCLIFrameASCIIMatchesFrameBlocked(t *testing.T) {
+	framePath := filepath.Join("..", "scenario", "testdata", "frame-adiado-127-122-19x33.json")
+	dir := t.TempDir()
+	scen := filepath.Join(dir, "scen.json")
+	if err := os.WriteFile(scen, []byte(`{"sideA":[[13,10]],"sideB":[[1,100]],"max_rounds":20}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"run", "--scenario", scen, "--frame", framePath, "--ascii"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d stderr=%s", code, stderr.String())
+	}
+	grid := parseAsciiGrid(t, stdout.String(), 19, 33)
+
+	// expected non-side-column blocked set straight from the frame snapshot
+	raw, err := os.ReadFile(framePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Frame struct {
+			X0, Y0, Width, Height int
+		}
+		Cells [][]struct {
+			X, Y    int
+			Blocked bool `json:"blocked"`
+		}
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := map[[2]int]bool{}
+	for _, row := range doc.Cells {
+		for _, c := range row {
+			if !c.Blocked {
+				continue
+			}
+			x, y := c.X-doc.Frame.X0, c.Y-doc.Frame.Y0
+			if x == 0 || x == doc.Frame.Width-1 {
+				continue
+			}
+			want[[2]int{x, y}] = true
+		}
+	}
+	mismatch := 0
+	got := 0
+	for y := 0; y < 33; y++ {
+		for x := 0; x < 19; x++ {
+			tok := grid[y][x]
+			if x == 0 || x == 18 {
+				if tok != "###" {
+					t.Errorf("side column token at (%d,%d) = %q", x, y, tok)
+				}
+				continue
+			}
+			isObs := tok == " # "
+			if isObs {
+				got++
+			}
+			if isObs != want[[2]int{x, y}] {
+				mismatch++
+			}
+		}
+	}
+	if mismatch != 0 {
+		t.Fatalf("obstacle mismatches = %d (want %d obstacles, got %d)", mismatch, len(want), got)
+	}
+	if got != len(want) {
+		t.Fatalf("rendered obstacles = %d, want %d", got, len(want))
+	}
+}
+
+func TestRunCLIFrameConflictWithWidthFlag(t *testing.T) {
+	framePath := filepath.Join("..", "scenario", "testdata", "frame-adiado-127-122-19x33.json")
+	dir := t.TempDir()
+	scen := filepath.Join(dir, "scen.json")
+	if err := os.WriteFile(scen, []byte(`{"sideA":[[13,10]],"sideB":[[1,100]]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"run", "--scenario", scen, "--frame", framePath, "--width", "17"}, &stdout, &stderr); code == 0 {
+		t.Fatalf("expected width conflict error, stdout=%s", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "conflicts") {
+		t.Fatalf("stderr = %s", stderr.String())
+	}
+}
