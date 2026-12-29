@@ -326,3 +326,40 @@ func TestFieldDefaultAgreesWithPackageFunctions(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckObstaclesAndPlaceStacks(t *testing.T) {
+	got, err := DefaultField.CheckObstacles([]Hex{103, 103, 122})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != 103 || got[1] != 122 {
+		t.Fatalf("dedup obstacles = %v", got)
+	}
+	for _, bad := range []Hex{-1, 0, 16, 187} {
+		if _, err := DefaultField.CheckObstacles([]Hex{bad}); err == nil {
+			t.Fatalf("hex %d must be refused", int(bad))
+		}
+	}
+	// no obstacles -> DefaultPositions unchanged
+	if a, b := DefaultField.PlaceStacks("attacker", 5, FormationLoose, nil), DefaultField.DefaultPositions("attacker", 5, FormationLoose); len(a) != len(b) {
+		t.Fatalf("PlaceStacks length %d vs %d", len(a), len(b))
+	} else {
+		for i := range a {
+			if a[i] != b[i] {
+				t.Fatalf("PlaceStacks[%d] = %d want %d", i, int(a[i]), int(b[i]))
+			}
+		}
+	}
+	// obstacle on the 1-stack anchor (86) -> moved, no obstacle used, distinct hexes
+	got = DefaultField.PlaceStacks("attacker", 3, FormationLoose, []Hex{86})
+	if len(got) != 3 {
+		t.Fatalf("len = %d", len(got))
+	}
+	seen := map[Hex]bool{}
+	for _, h := range got {
+		if h == 86 || !DefaultField.Available(h) || seen[h] {
+			t.Fatalf("placed hexes invalid: %v", got)
+		}
+		seen[h] = true
+	}
+}

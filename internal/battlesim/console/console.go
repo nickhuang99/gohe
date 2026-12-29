@@ -10,6 +10,7 @@
 // Tokens (3 characters each, plus a 1-char gutter between cells):
 //
 //	"###"   side column (x = 0 or 16, not traversable)
+//	" # "   obstacle hex (battle.Options.Obstacles) — never a move/attack highlight
 //	" . "   empty field hex
 //	"A0 "   stack: side letter (A/B) + slot digit; an active stack is "A0*"
 //	" + "   hex the active stack can move to (reachable within its speed)
@@ -51,6 +52,7 @@ type Style struct {
 // Token values.
 const (
 	tokSideColumn = "###"
+	tokObstacle   = " # "
 	tokEmpty      = " . "
 	tokMove       = " + "
 	tokAttackPos  = " x "
@@ -99,6 +101,14 @@ func RenderStyle(b *battle.Battle, active *battle.Stack, st Style) string {
 			if x == 0 || x == fw-1 {
 				cell[y][x] = tokSideColumn
 			}
+		}
+	}
+
+	// obstacles (drawn before range highlighting so '+'/'x' never overwrite them)
+	for _, h := range b.Obstacles {
+		y, x := field.Y(h), field.X(h)
+		if y >= 0 && y < fh && x > 0 && x < fw-1 {
+			cell[y][x] = tokObstacle
 		}
 	}
 

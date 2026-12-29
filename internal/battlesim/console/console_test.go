@@ -169,3 +169,33 @@ func TestRenderCellWidthWidensGutter(t *testing.T) {
 		t.Fatal("CellWidth below min must clamp to 4")
 	}
 }
+
+func TestRenderObstacleToken(t *testing.T) {
+	b, err := battle.New(battle.Options{
+		SideA:     []battle.SideSlot{{Creature: "13", Qty: 10}},
+		SideB:     []battle.SideSlot{{Creature: "1", Qty: 100}},
+		Obstacles: []hexgrid.Hex{103},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Render(b, b.Stacks[0])
+	if !strings.Contains(got, " # ") {
+		t.Fatalf("obstacle token missing:\n%s", got)
+	}
+	// the obstacle cell is on row y=6, column x=1 (linear 103 = 1 + 6*17)
+	line := ""
+	for _, ln := range strings.Split(got, "\n") {
+		if strings.HasPrefix(ln, "y= 6 ") {
+			line = ln
+			break
+		}
+	}
+	if line == "" {
+		t.Fatalf("row y=6 missing:\n%s", got)
+	}
+	// prefix "y= 6 " (5 chars) then 17 tokens of width 3 + gutter 1: x=1 at 5+4
+	if len(line) < 5+4+3 || line[5+4:5+4+3] != " # " {
+		t.Fatalf("row y=6 obstacle cell = %q\n%s", line, got)
+	}
+}

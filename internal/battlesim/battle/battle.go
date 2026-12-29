@@ -39,6 +39,11 @@ type Options struct {
 	// CellWidth is the console cell pitch (0 = console.CellWidth default);
 	// it is carried here so the scenario/CLI can parameterise rendering.
 	CellWidth int
+	// Obstacles lists the battlefield hexes blocked by an obstacle (linear
+	// hex index on Field; e.g. the GH frame's blocked bitmap). They are
+	// marked hexgrid.Obstacle in Reachability, never receive a starting
+	// stack, and render as the " # " token. Empty = the VCMI default field.
+	Obstacles []hexgrid.Hex
 	// Trace enables per-round snapshot events in the JSONL log.
 	Trace bool
 }
@@ -105,6 +110,8 @@ type Battle struct {
 	Cfg       damage.Config
 	Field     *hexgrid.Field
 	CellWidth int
+	// Obstacles is the validated obstacle set (hexgrid.CheckObstacles).
+	Obstacles []hexgrid.Hex
 	MaxRounds int
 	Stacks    []*Stack
 	Round     int
@@ -128,7 +135,11 @@ func New(opts Options, lw *log.Writer) (*Battle, error) {
 	if field == nil {
 		field = hexgrid.DefaultField
 	}
-	b := &Battle{Cfg: damage.DefaultConfig, Field: field, CellWidth: opts.CellWidth, MaxRounds: opts.MaxRounds, Log: lw, Trace: opts.Trace}
+	obstacles, oerr := field.CheckObstacles(opts.Obstacles)
+	if oerr != nil {
+		return nil, oerr
+	}
+	b := &Battle{Cfg: damage.DefaultConfig, Field: field, CellWidth: opts.CellWidth, MaxRounds: opts.MaxRounds, Log: lw, Trace: opts.Trace, Obstacles: obstacles}
 	b.Cfg.Field = field
 	if b.MaxRounds <= 0 {
 		b.MaxRounds = 100
@@ -146,7 +157,7 @@ func New(opts Options, lw *log.Writer) (*Battle, error) {
 		{hexgrid.SideDefender, opts.SideB, opts.HeroB, opts.SpellsB, opts.FormationB, "defender"},
 	}
 	for _, sd := range sides {
-		positions := field.DefaultPositions(sd.sideName, len(sd.spec), sd.form)
+		positions := field.PlaceStacks(sd.sideName, len(sd.spec), sd.form, obstacles)
 		for slot, item := range sd.spec {
 			cr, err := tbl.ByNameOrID(item.Creature)
 			if err != nil {
@@ -257,7 +268,7 @@ func (b *Battle) CanShootTarget(s, target *Stack) bool {
 
 // ReachableHexes is getReachability + battleGetAvailableHexes.
 func (b *Battle) ReachableHexes(s *Stack) ([]int, []hexgrid.Hex) {
-	acc := b.Field.BuildAccessibility(b.HexesOccupied(s), nil)
+	acc := b.Field.BuildAccessibility(b.HexesOccupied(s), b.Obstacles)
 	for _, h := range s.Hexes(s.Position) {
 		if b.Field.Valid(h) {
 			acc[h] = hexgrid.AccAccessible

@@ -26,6 +26,10 @@
 
 7 个包（battle / cli / console / damage / hexgrid / log / scenario）全部 stdlib。
 
+障碍（GH R1）：`battle.Options.Obstacles []hexgrid.Hex`（hex 线性索引）——障碍格在
+`ReachableHexes` 中不可到达、`battle.New` 布阵避开障碍（`hexgrid.PlaceStacks`）、
+console 用 ` # ` token 渲染（边列仍是 `###`）。不传障碍时行为与输出不变。
+
 ## 目录
 
 | 路径 | 内容 |

@@ -789,6 +789,107 @@ func DefaultPositions(sideName string, count int, formation string) []Hex {
 	return DefaultField.DefaultPositions(sideName, count, formation)
 }
 
+// ErrInvalidObstacle is wrapped by CheckObstacles for every obstacle hex that
+// is not an available battlefield hex (out of range, negative, or a side
+// column). Refused loudly — never silently dropped.
+var ErrInvalidObstacle = errors.New("invalid obstacle hex")
+
+// CheckObstacles validates an obstacle list against field f: every hex must
+// be a valid, available hex (not a side column) and duplicates are collapsed
+// (first occurrence kept, order preserved). A nil/empty list yields nil.
+func CheckObstacles(obstacles []Hex) ([]Hex, error) {
+	return DefaultField.CheckObstacles(obstacles)
+}
+
+// CheckObstacles validates an obstacle list against field f; see the package
+// function for the rules.
+func (f *Field) CheckObstacles(obstacles []Hex) ([]Hex, error) {
+	if len(obstacles) == 0 {
+		return nil, nil
+	}
+	out := make([]Hex, 0, len(obstacles))
+	seen := make(map[Hex]bool, len(obstacles))
+	for _, h := range obstacles {
+		if !f.available(h) {
+			return nil, fmt.Errorf("%w: hex %d is not an available hex on the %dx%d field (valid 0..%d, side columns x=0 and x=%d)",
+				ErrInvalidObstacle, int(h), f.w, f.h, f.size()-1, f.w-1)
+		}
+		if seen[h] {
+			continue
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// IsObstacle reports whether h is in obstacles (linear scan — obstacle lists
+// are small).
+func IsObstacle(obstacles []Hex, h Hex) bool { return containsHex(obstacles, h) }
+
+// PlaceStacks is DefaultPositions for a side with obstacles filtered out: the
+// layout slot of every stack that lands on an obstacle (or on a hex an
+// earlier slot already took) is replaced by the next unused free available
+// hex — first from the side's full 7-slot layout, then from a linear scan of
+// the field. With no obstacles it returns DefaultPositions unchanged (so the
+// VCMI 17x11 default behaviour is byte-identical). A stack gets Invalid only
+// when the field has no free hex left at all.
+func PlaceStacks(sideName string, count int, formation string, obstacles []Hex) []Hex {
+	return DefaultField.PlaceStacks(sideName, count, formation, obstacles)
+}
+
+// PlaceStacks filters obstacles out of the default layout on field f; see
+// the package function for the rules.
+func (f *Field) PlaceStacks(sideName string, count int, formation string, obstacles []Hex) []Hex {
+	base := f.DefaultPositions(sideName, count, formation)
+	if len(obstacles) == 0 {
+		return base
+	}
+	used := make(map[Hex]bool, len(base))
+	needsFix := false
+	for _, h := range base {
+		if containsHex(obstacles, h) || used[h] {
+			needsFix = true
+		}
+		used[h] = true
+	}
+	if !needsFix {
+		return base
+	}
+	if formation != FormationTight {
+		formation = FormationLoose
+	}
+	var candidates []Hex
+	for _, slots := range f.layouts[sideName+"/"+formation] {
+		candidates = append(candidates, slots...)
+	}
+	for i := 0; i < f.size(); i++ {
+		if f.available(Hex(i)) {
+			candidates = append(candidates, Hex(i))
+		}
+	}
+	used = make(map[Hex]bool, len(base))
+	out := make([]Hex, len(base))
+	for i, h := range base {
+		if containsHex(obstacles, h) || used[h] {
+			repl := Invalid
+			for _, c := range candidates {
+				if used[c] || containsHex(obstacles, c) {
+					continue
+				}
+				repl = c
+				break
+			}
+			h = repl
+		}
+		out[i] = h
+		if h != Invalid {
+			used[h] = true
+		}
+	}
+	return out
+}
+
 // DefaultPositions takes the first count slots of the layout table on f.
 func (f *Field) DefaultPositions(sideName string, count int, formation string) []Hex {
 	if formation != FormationTight {

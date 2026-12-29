@@ -288,3 +288,129 @@ func TestEvaluateAttackRetaliationUsesUndamagedTarget(t *testing.T) {
 		t.Fatalf("value = %.6f want 11.0617 (retaliation from the undamaged target)", val)
 	}
 }
+
+// TestObstacleReducesReachableHexes is the GH R1 minimal regression: on the
+// default 17x11 field, one obstacle next to the attacker's 1-stack (hex 86,
+// halberdier speed 4) removes reachable hexes and the obstacle is never a
+// reachable destination. The obstacle-free run is unchanged.
+func TestObstacleReducesReachableHexes(t *testing.T) {
+	opts := Options{
+		SideA:     []SideSlot{{"1", 10}},
+		SideB:     []SideSlot{{"1", 10}},
+		MaxRounds: 1,
+	}
+	b0, err := New(opts, log.NewWriter(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, avail0 := b0.ReachableHexes(b0.Stacks[0])
+	if len(avail0) == 0 {
+		t.Fatal("no reachable hexes without obstacles")
+	}
+
+	// hex 103 = hex 86 + Right (17): adjacent to the attacker's starting hex
+	obstacle := hexgrid.Hex(103)
+	opts.Obstacles = []hexgrid.Hex{obstacle}
+	b1, err := New(opts, log.NewWriter(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b1.Obstacles) != 1 || b1.Obstacles[0] != obstacle {
+		t.Fatalf("battle obstacles = %v", b1.Obstacles)
+	}
+	_, avail1 := b1.ReachableHexes(b1.Stacks[0])
+	if len(avail1) >= len(avail0) {
+		t.Fatalf("obstacle did not reduce reachable hexes: with=%d without=%d", len(avail1), len(avail0))
+	}
+	for _, h := range avail1 {
+		if h == obstacle {
+			t.Fatalf("obstacle hex %d is in the reachable set", int(obstacle))
+		}
+	}
+	// without the obstacle option the reachable set is exactly the old one
+	if len(avail0) == 0 || b0.Obstacles != nil {
+		t.Fatalf("obstacle-free battle must carry no obstacles: %v", b0.Obstacles)
+	}
+}
+
+// TestObstacleFiltersStartingPlacement: a stack whose default layout slot is
+// an obstacle gets a free hex instead; no stack starts on an obstacle.
+func TestObstacleFiltersStartingPlacement(t *testing.T) {
+	// attacker 1-stack default slot = hex 86; defender 1-stack = 100.
+	opts := Options{
+		SideA:     []SideSlot{{"1", 10}},
+		SideB:     []SideSlot{{"1", 10}},
+		MaxRounds: 1,
+		Obstacles: []hexgrid.Hex{86, 100},
+	}
+	b, err := New(opts, log.NewWriter(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range b.Stacks {
+		for _, h := range s.Hexes(s.Position) {
+			for _, ob := range b.Obstacles {
+				if h == ob {
+					t.Fatalf("stack side %d starts on obstacle hex %d", s.Side, int(ob))
+				}
+			}
+		}
+	}
+	if b.Stacks[0].Position == 86 || b.Stacks[1].Position == 100 {
+		t.Fatalf("positions not moved off obstacles: %d %d", b.Stacks[0].Position, b.Stacks[1].Position)
+	}
+}
+
+// TestObstacleHexValidation: an out-of-range / negative / side-column hex is
+// refused by New (never silently dropped).
+func TestObstacleHexValidation(t *testing.T) {
+	for _, bad := range []hexgrid.Hex{-1, 0, 16, 187, 999} {
+		opts := Options{
+			SideA:     []SideSlot{{"1", 10}},
+			SideB:     []SideSlot{{"1", 10}},
+			Obstacles: []hexgrid.Hex{bad},
+		}
+		if _, err := New(opts, log.NewWriter(nil)); err == nil {
+			t.Fatalf("obstacle hex %d must be refused", int(bad))
+		}
+	}
+}
+
+// TestObstacleOnLargeField: the same obstacle plumbing works on a 19x33
+// (GH frame) field — New/ReachableHexes/Run complete and no stack starts on an
+// obstacle.
+func TestObstacleOnLargeField(t *testing.T) {
+	f, err := hexgrid.NewField(hexgrid.Geometry{Width: 19, Height: 33})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// attacker anchor (x=1, mid row 16) and a hex next to it
+	anchor, _ := f.XYToHex(1, 16)
+	side, ok := f.MoveInDirection(anchor, hexgrid.Right, false)
+	if !ok {
+		t.Fatal("anchor+Right invalid")
+	}
+	res, b := runOpts(t, Options{
+		SideA:     []SideSlot{{"13", 10}},
+		SideB:     []SideSlot{{"1", 100}},
+		MaxRounds: 100,
+		Field:     f,
+		Obstacles: []hexgrid.Hex{side},
+	}, nil)
+	if b.Field.Size() != 19*33 {
+		t.Fatalf("field size = %d", b.Field.Size())
+	}
+	if len(b.Obstacles) != 1 || b.Obstacles[0] != side {
+		t.Fatalf("obstacles = %v", b.Obstacles)
+	}
+	if res.Rounds < 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	for _, s := range b.Stacks {
+		for _, h := range s.Hexes(s.Position) {
+			if h == side {
+				t.Fatalf("stack starts on obstacle %d", int(side))
+			}
+		}
+	}
+}

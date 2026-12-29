@@ -139,6 +139,20 @@ func TestRunCLICustomFieldFlags(t *testing.T) {
 	if !strings.Contains(stdout.String(), "x0   x1   x2") {
 		t.Fatalf("--cell-width 5 must widen the gutter:\n%s", stdout.String())
 	}
+	// CLI path on the GH 19x33 frame: --width/--height override drives the same
+	// validation path and the ascii grid has 33 rows of 19 columns.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"run", "--scenario", scen, "--width", "19", "--height", "33", "--ascii"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("19x33 exit %d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "y=32 ") || strings.Contains(stdout.String(), "y=33 ") {
+		t.Fatalf("expected 33 rows:\n%s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "x18") {
+		t.Fatalf("expected 19 columns:\n%s", stdout.String())
+	}
 	// illegal flag values are refused with a non-zero exit and a named cause
 	for _, args := range [][]string{
 		{"run", "--scenario", scen, "--width", "10"},
