@@ -24,6 +24,7 @@ package console
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/nickhuang99/gohe/internal/battlesim/battle"
@@ -116,6 +117,7 @@ func RenderStyle(b *battle.Battle, active *battle.Stack, st Style) string {
 	moveSet := map[hexgrid.Hex]bool{}
 	atkPos := map[hexgrid.Hex]bool{}
 	atkTgt := map[*battle.Stack]bool{}
+	var atkTgtOrder []*battle.Stack
 	if active != nil && active.Alive() {
 		_, avail := b.ReachableHexes(active)
 		for _, h := range avail {
@@ -131,7 +133,10 @@ func RenderStyle(b *battle.Battle, active *battle.Stack, st Style) string {
 			for _, h := range avail {
 				if b.MeleeFrom(active, h, tgt) {
 					atkPos[h] = true
-					atkTgt[tgt] = true
+					if !atkTgt[tgt] {
+						atkTgt[tgt] = true
+						atkTgtOrder = append(atkTgtOrder, tgt)
+					}
 				}
 			}
 		}
@@ -189,9 +194,23 @@ func RenderStyle(b *battle.Battle, active *battle.Stack, st Style) string {
 
 	// legend
 	if active != nil && active.Alive() {
-		// attackable targets
-		var tgts []string
-		for tgt := range atkTgt {
+		// attackable targets (sorted: a map's iteration order is random, the
+		// legend must render deterministically)
+		sort.Slice(atkTgtOrder, func(i, j int) bool {
+			a, b := atkTgtOrder[i], atkTgtOrder[j]
+			if a.Side != b.Side {
+				return a.Side < b.Side
+			}
+			if a.Slot != b.Slot {
+				return a.Slot < b.Slot
+			}
+			if a.Position != b.Position {
+				return a.Position < b.Position
+			}
+			return a.Creature.Name < b.Creature.Name
+		})
+		tgts := make([]string, 0, len(atkTgtOrder))
+		for _, tgt := range atkTgtOrder {
 			tgts = append(tgts, fmt.Sprintf("%s(slot %d, qty %d, hex %d)", tgt.Creature.Name, tgt.Slot, tgt.Count(), tgt.Position))
 		}
 		fmt.Fprintf(&sb, "active: side %s slot %d %s x%d at hex %d (speed %d)\n",

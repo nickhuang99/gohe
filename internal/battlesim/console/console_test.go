@@ -142,6 +142,49 @@ func TestRender9x7Field(t *testing.T) {
 	}
 }
 
+func TestRenderAttackableTargetsDeterministic(t *testing.T) {
+	// Regression: the attackable-targets legend iterated a map[*battle.Stack]bool,
+	// so its list order was randomised run to run. With several targets in range,
+	// the rendered output must be byte-identical across runs and ordered by
+	// side then slot.
+	b, err := battle.New(battle.Options{
+		SideA: []battle.SideSlot{{Creature: "13", Qty: 10}},
+		SideB: []battle.SideSlot{
+			{Creature: "1", Qty: 100},
+			{Creature: "1", Qty: 100},
+			{Creature: "1", Qty: 100},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := b.Stacks[0]
+	first := Render(b, active)
+	wantFrag := "[Halberdier(slot 0, qty 100, hex "
+	if !strings.Contains(first, "attackable targets: 3") || !strings.Contains(first, wantFrag) {
+		t.Fatalf("expected 3 attackable targets in legend:\n%s", first)
+	}
+	// slots 0,1,2 must appear in that order in the legend line.
+	legend := ""
+	for _, ln := range strings.Split(first, "\n") {
+		if strings.Contains(ln, "attackable targets:") {
+			legend = ln
+			break
+		}
+	}
+	i0 := strings.Index(legend, "slot 0")
+	i1 := strings.Index(legend, "slot 1")
+	i2 := strings.Index(legend, "slot 2")
+	if i0 < 0 || i1 < 0 || i2 < 0 || !(i0 < i1 && i1 < i2) {
+		t.Fatalf("attackable targets not ordered by slot: %q", legend)
+	}
+	for i := 0; i < 30; i++ {
+		if got := Render(b, active); got != first {
+			t.Fatalf("render #%d differs (nondeterministic target order):\n--- got ---\n%s\n--- want ---\n%s", i, got, first)
+		}
+	}
+}
+
 func TestRenderCellWidthWidensGutter(t *testing.T) {
 	b, err := battle.New(battle.Options{
 		SideA: []battle.SideSlot{{Creature: "13", Qty: 10}},
