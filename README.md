@@ -6,10 +6,19 @@
 
 ## 构建与运行
 
-    CGO_ENABLED=0 go build -o /tmp/h3sim ./cmd/h3sim
-    /tmp/h3sim version
-    /tmp/h3sim run --scenario internal/battlesim/scenario/testdata/complex-demo.json --ascii
-    /tmp/h3sim run --scenario internal/battlesim/scenario/testdata/complex-demo.json --ascii --trace --log /tmp/events.jsonl --out /tmp/result.json
+    make            # 编译 -> bin/h3sim  (等价 CGO_ENABLED=0 go build -o bin/h3sim ./cmd/h3sim)
+    make test       # go test ./internal/battlesim/...
+    make vet        # go vet
+    make run        # 跑 complex-demo 场景（ascii 战场图）
+    make demo       # 同 run，另出 --trace --log --out 到 /tmp/h3sim-demo
+    make clean
+
+或手动：
+
+    CGO_ENABLED=0 go build -o bin/h3sim ./cmd/h3sim
+    ./bin/h3sim version
+    ./bin/h3sim run --scenario internal/battlesim/scenario/testdata/complex-demo.json --ascii
+    ./bin/h3sim run --scenario internal/battlesim/scenario/testdata/complex-demo.json --ascii --trace --log /tmp/events.jsonl --out /tmp/result.json
 
 ## 测试
 
