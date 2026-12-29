@@ -21,6 +21,7 @@ const usageText = `h3sim — zero-dependency Heroes III Quick-Battle simulator (
 Usage:
   h3sim run --scenario X.json [--ascii] [--log events.jsonl] [--out result.json]
             [--width N] [--height N] [--cell-width N] [--frame file.json]
+  h3sim h3m-info <path> [--json]
   h3sim version
 `
 
@@ -39,6 +40,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "run":
 		return runCommand(args[1:], stdout, stderr)
+	case "h3m-info":
+		return h3mInfoCommand(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "h3sim: unknown command %q\n%s", args[0], usageText)
 		return 2

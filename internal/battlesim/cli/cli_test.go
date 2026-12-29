@@ -291,3 +291,51 @@ func TestRunCLIFrameConflictWithWidthFlag(t *testing.T) {
 		t.Fatalf("stderr = %s", stderr.String())
 	}
 }
+
+func TestH3MInfoRequiresArgAndRejectsMissing(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"h3m-info"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("missing arg exit = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "one <path>") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+	if code := Run([]string{"h3m-info", "/nonexistent/x.h3m"}, &stdout, &stderr); code != 1 {
+		t.Fatalf("missing file exit = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "h3m-info:") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestH3MInfoOnRealMap(t *testing.T) {
+	const p = "/home/nick/workspace/h3m-raw/heroesportal/Little Labyrinth.h3m"
+	if _, err := os.Stat(p); err != nil {
+		t.Skipf("real map not present (%s): %v", p, err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"h3m-info", p, "--json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d stderr=%s", code, stderr.String())
+	}
+	var doc struct {
+		Size      int `json:"size"`
+		Levels    int `json:"levels"`
+		Templates int `json:"templates"`
+		Objects   int `json:"objects"`
+		Heroes    int `json:"heroes"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+		t.Fatalf("json: %v\n%s", err, stdout.String())
+	}
+	if doc.Size != 36 || doc.Levels != 2 || doc.Templates != 98 || doc.Objects != 566 || doc.Heroes != 2 {
+		t.Fatalf("summary = %+v, want size36 levels2 templates98 objects566 heroes2", doc)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"h3m-info", p}, &stdout, &stderr); code != 0 {
+		t.Fatalf("human exit %d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "size=36x36 levels=2") || !strings.Contains(stdout.String(), "templates=98 objects=566 heroes=2") {
+		t.Fatalf("human output missing numbers:\n%s", stdout.String())
+	}
+}
