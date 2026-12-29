@@ -43,6 +43,28 @@ scenario JSON 可带 `frame` 段（从战略地图切出的 19×33 取景框）�
 样例：`internal/battlesim/scenario/testdata/frame-adiado-127-122-19x33.json`（Adiado 真图取景）
 与 `frame-scenario.json`（带 frame 的完整场景）。
 
+
+### 取景与战术布阵（GH R4）
+
+`internal/battlesim/h3m` 在 h3m 解析之上加了取景与布阵：
+
+- **取景** `h3m.ComputeBlocked(m)`（对象 6×8 passability 位图展开 ∪ 水面 terrain 8 ∪ 边界）、
+  `h3m.CenterFrame(m,b,cx,cy,z,W,H)`（19×33 中心窗口，英雄格强制可站）、
+  `h3m.SlidingBest(...)`（闭锁时全滑动搜索兜底）、`h3m.FrameFor(...)`、
+  `Frame.Reach()/Free()/Closed()/Rows()/ScenarioFrameDocument()`。
+- **战术布阵** `h3m.TacticDistance(own,other)` = 1 + tactics 技能值差（basic=2/adv=4/expert=6，
+  VCMI `BattleInfo.cpp:457`）；`h3m.TacticRange(side,W,dist)` 攻方 `1≤x≤dist`、守方 `W-1-dist≤x≤W-2`
+  （VCMI `CBattleInfoCallback.cpp:1532`）；`h3m.Deploy(frame, side, dist, slots)` 7 槽布阵，
+  障碍/出范围顺延，双格生物两格都须 free，失败返回 `ErrNoDeploymentCell`。
+- **CLI**：
+
+      ./bin/h3sim frame <map.h3m> --stats [--size 19x33] [--json]
+      ./bin/h3sim frame <map.h3m> --hero x,y,z [--size 19x33] [--deploy] [--json]
+
+  `--stats` 对 Adiado.h3m 37 英雄输出：中心 free_frac 中位 0.246、reach 中位 48（min 1 max 522）、
+  closed 35/37、全滑动 reach 中位 63（max 591）——与 GH 研究 §2.3 逐项一致。
+  文档：`devdoc/GH-R4-framing-tactics.md`。
+
 ## 测试
 
     go test ./internal/battlesim/...

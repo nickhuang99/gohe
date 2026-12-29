@@ -339,3 +339,116 @@ func TestH3MInfoOnRealMap(t *testing.T) {
 		t.Fatalf("human output missing numbers:\n%s", stdout.String())
 	}
 }
+
+func TestFrameCommandStatsOnRealMap(t *testing.T) {
+	const p = "/home/nick/workspace/h3m-raw/heroesportal/Adiado.h3m"
+	if _, err := os.Stat(p); err != nil {
+		t.Skipf("real map not present (%s): %v", p, err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"frame", p, "--stats", "--size", "19x33", "--json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d stderr=%s", code, stderr.String())
+	}
+	var doc struct {
+		Heroes int `json:"heroes"`
+		Reach  struct {
+			Median float64 `json:"median"`
+			Min    float64 `json:"min"`
+			Max    float64 `json:"max"`
+		} `json:"center_reach"`
+		Free struct {
+			Median float64 `json:"median"`
+		} `json:"center_free_fraction"`
+		Closed    int `json:"closed_center_frames"`
+		BestReach struct {
+			Median float64 `json:"median"`
+			Max    float64 `json:"max"`
+		} `json:"best_reach"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if doc.Heroes != 37 {
+		t.Errorf("heroes = %d, want 37", doc.Heroes)
+	}
+	// GH study §2.3 numbers: centre free fraction median 0.246, reach median
+	// 48 (min 1, max 522), 35/37 closed; sliding best reach median 63 max 591.
+	if doc.Free.Median < 0.245 || doc.Free.Median > 0.247 {
+		t.Errorf("centre free-fraction median = %v, want ~0.246", doc.Free.Median)
+	}
+	if doc.Reach.Median != 48 || doc.Reach.Min != 1 || doc.Reach.Max != 522 {
+		t.Errorf("centre reach = %+v, want median 48 min 1 max 522", doc.Reach)
+	}
+	if doc.Closed != 35 {
+		t.Errorf("closed centre frames = %d, want 35", doc.Closed)
+	}
+	if doc.BestReach.Median != 63 || doc.BestReach.Max != 591 {
+		t.Errorf("sliding best reach = %+v, want median 63 max 591", doc.BestReach)
+	}
+	// Human output carries the same summary line.
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"frame", p, "--stats", "--size", "19x33"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("human exit %d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "free_frac: median=0.246") || !strings.Contains(stdout.String(), "reach:     median=48 min=1 max=522") {
+		t.Fatalf("human output missing §2.3 numbers:\n%s", stdout.String())
+	}
+}
+
+func TestFrameCommandHeroAndDeploy(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"frame"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("missing arg exit = %d, want 2", code)
+	}
+	if code := Run([]string{"frame", "-h"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "h3sim frame") {
+		t.Fatalf("help exit = %d out=%q", code, stdout.String())
+	}
+	const p = "/home/nick/workspace/h3m-raw/heroesportal/Little Labyrinth.h3m"
+	if _, err := os.Stat(p); err != nil {
+		t.Skipf("real map not present (%s): %v", p, err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"frame", p, "--hero", "28,30,1", "--size", "19x33", "--json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("hero exit %d stderr=%s", code, stderr.String())
+	}
+	var doc struct {
+		X0     int      `json:"x0"`
+		Y0     int      `json:"y0"`
+		Free   int      `json:"free"`
+		Reach  int      `json:"reach"`
+		Rows   []string `json:"blocked_rows"`
+		Closed bool     `json:"closed"`
+		Width  int      `json:"width"`
+		Height int      `json:"height"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+		t.Fatalf("json: %v\n%s", err, stdout.String())
+	}
+	// Little Labyrinth hero 2 at (28,30,z1): centre frame 19x33 — the GH
+	// study stat_little_19x33.txt records free=470 (75.0%) reach=462 for this
+	// hero; see devdoc/GH-R4-framing-tactics.md §3.
+	if doc.Width != 19 || doc.Height != 33 || len(doc.Rows) != 33 || len(doc.Rows[0]) != 19 {
+		t.Fatalf("frame shape = %dx%d rows=%d row0=%d", doc.Width, doc.Height, len(doc.Rows), len(doc.Rows[0]))
+	}
+	if doc.Free != 470 || doc.Reach != 462 || !doc.Closed {
+		t.Fatalf("hero(28,30,1) frame = free %d reach %d closed %v, want free 470 reach 462 closed true (GH study stat_little_19x33.txt)", doc.Free, doc.Reach, doc.Closed)
+	}
+	if doc.X0 != 17 || doc.Y0 != 3 {
+		t.Fatalf("frame origin = (%d,%d), want (17,3)", doc.X0, doc.Y0)
+	}
+	// --deploy prints the attacker's 7 slots inside the tactics range. Hero 2
+	// has Advanced Tactics (level 2 → bonus 4 → dist = 5, range 1..5).
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"frame", p, "--hero", "28,30,1", "--size", "19x33", "--deploy"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("deploy exit %d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "tactics=2") {
+		t.Fatalf("deploy output missing tactics=2:\n%s", stdout.String())
+	}
+	if code := Run([]string{"frame", p, "--hero", "bad", "--size", "19x33"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("bad hero exit = %d, want 2", code)
+	}
+}

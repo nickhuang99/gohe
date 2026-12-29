@@ -42,6 +42,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runCommand(args[1:], stdout, stderr)
 	case "h3m-info":
 		return h3mInfoCommand(args[1:], stdout, stderr)
+	case "frame":
+		return frameCommand(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "h3sim: unknown command %q\n%s", args[0], usageText)
 		return 2
