@@ -452,3 +452,59 @@ func TestFrameCommandHeroAndDeploy(t *testing.T) {
 		t.Fatalf("bad hero exit = %d, want 2", code)
 	}
 }
+
+// TestRunCLIDenseFrameErrors: on the Adiado 19x33 frame with only 5 free hexes
+// a 7-stack side must make h3sim exit non-zero with the PlaceStacks error
+// (side/needed/free), not silently render a battle with Invalid positions.
+func TestRunCLIDenseFrameErrors(t *testing.T) {
+	framePath := filepath.Join("..", "scenario", "testdata", "frame-adiado-127-122-19x33.json")
+	raw, err := os.ReadFile(framePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	fr := doc["frame"].(map[string]any)
+	x0, y0 := int(fr["x0"].(float64)), int(fr["y0"].(float64))
+	keep := map[[2]int]bool{{1, 1}: true, {2, 1}: true, {3, 1}: true, {1, 2}: true, {2, 2}: true}
+	cells, _ := doc["cells"].([]any)
+	for _, row := range cells {
+		for _, c := range row.([]any) {
+			cm := c.(map[string]any)
+			x, y := int(cm["x"].(float64))-x0, int(cm["y"].(float64))-y0
+			blocked := true
+			if x > 0 && x < 18 {
+				blocked = !keep[[2]int{x, y}]
+			}
+			cm["blocked"] = blocked
+		}
+	}
+	dir := t.TempDir()
+	densePath := filepath.Join(dir, "dense.json")
+	patched, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(densePath, patched, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scen := filepath.Join(dir, "scen.json")
+	if err := os.WriteFile(scen, []byte(`{"sideA":[[1,100],[2,100],[3,100],[4,100],[5,100],[6,100],[7,100]],"sideB":[[1,100]],"max_rounds":5}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"run", "--scenario", scen, "--frame", densePath, "--ascii"}, &stdout, &stderr); code == 0 {
+		t.Fatalf("dense frame must fail, stdout=%s", stdout.String())
+	}
+	msg := stderr.String()
+	for _, want := range []string{"not enough free hexes", "attacker", "needs 7", "5 free"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("stderr %q missing %q", msg, want)
+		}
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("no battle output expected, got %d bytes", stdout.Len())
+	}
+}

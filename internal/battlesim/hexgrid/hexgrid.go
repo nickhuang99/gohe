@@ -827,23 +827,30 @@ func (f *Field) CheckObstacles(obstacles []Hex) ([]Hex, error) {
 // are small).
 func IsObstacle(obstacles []Hex, h Hex) bool { return containsHex(obstacles, h) }
 
+// ErrNoFreeHex is wrapped by PlaceStacks when a side needs more stack
+// positions than the field has free hexes (available hexes that are not
+// obstacles). Refused loudly — never silently placed on Invalid or on an
+// already occupied hex.
+var ErrNoFreeHex = errors.New("not enough free hexes for stacks")
+
 // PlaceStacks is DefaultPositions for a side with obstacles filtered out: the
 // layout slot of every stack that lands on an obstacle (or on a hex an
 // earlier slot already took) is replaced by the next unused free available
 // hex — first from the side's full 7-slot layout, then from a linear scan of
 // the field. With no obstacles it returns DefaultPositions unchanged (so the
-// VCMI 17x11 default behaviour is byte-identical). A stack gets Invalid only
-// when the field has no free hex left at all.
-func PlaceStacks(sideName string, count int, formation string, obstacles []Hex) []Hex {
+// VCMI 17x11 default behaviour is byte-identical). When the side has more
+// stacks than free hexes it returns an error wrapping ErrNoFreeHex (with the
+// side, needed and free counts) instead of silent Invalid/duplicate hexes.
+func PlaceStacks(sideName string, count int, formation string, obstacles []Hex) ([]Hex, error) {
 	return DefaultField.PlaceStacks(sideName, count, formation, obstacles)
 }
 
 // PlaceStacks filters obstacles out of the default layout on field f; see
 // the package function for the rules.
-func (f *Field) PlaceStacks(sideName string, count int, formation string, obstacles []Hex) []Hex {
+func (f *Field) PlaceStacks(sideName string, count int, formation string, obstacles []Hex) ([]Hex, error) {
 	base := f.DefaultPositions(sideName, count, formation)
 	if len(obstacles) == 0 {
-		return base
+		return base, nil
 	}
 	used := make(map[Hex]bool, len(base))
 	needsFix := false
@@ -854,7 +861,18 @@ func (f *Field) PlaceStacks(sideName string, count int, formation string, obstac
 		used[h] = true
 	}
 	if !needsFix {
-		return base
+		return base, nil
+	}
+	free := 0
+	for i := 0; i < f.size(); i++ {
+		h := Hex(i)
+		if f.available(h) && !containsHex(obstacles, h) {
+			free++
+		}
+	}
+	if len(base) > free {
+		return nil, fmt.Errorf("%w: side %s needs %d stack position(s) but the %dx%d field has only %d free hex(es) after %d obstacle(s)",
+			ErrNoFreeHex, sideName, len(base), f.w, f.h, free, len(obstacles))
 	}
 	if formation != FormationTight {
 		formation = FormationLoose
@@ -880,14 +898,16 @@ func (f *Field) PlaceStacks(sideName string, count int, formation string, obstac
 				repl = c
 				break
 			}
+			if repl == Invalid {
+				return nil, fmt.Errorf("%w: side %s needs %d stack position(s) but the %dx%d field has only %d free hex(es) after %d obstacle(s)",
+					ErrNoFreeHex, sideName, len(base), f.w, f.h, free, len(obstacles))
+			}
 			h = repl
 		}
 		out[i] = h
-		if h != Invalid {
-			used[h] = true
-		}
+		used[h] = true
 	}
-	return out
+	return out, nil
 }
 
 // DefaultPositions takes the first count slots of the layout table on f.

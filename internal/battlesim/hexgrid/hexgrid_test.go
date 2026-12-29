@@ -2,6 +2,7 @@ package hexgrid
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -341,7 +342,11 @@ func TestCheckObstaclesAndPlaceStacks(t *testing.T) {
 		}
 	}
 	// no obstacles -> DefaultPositions unchanged
-	if a, b := DefaultField.PlaceStacks("attacker", 5, FormationLoose, nil), DefaultField.DefaultPositions("attacker", 5, FormationLoose); len(a) != len(b) {
+	a, err := DefaultField.PlaceStacks("attacker", 5, FormationLoose, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := DefaultField.DefaultPositions("attacker", 5, FormationLoose); len(a) != len(b) {
 		t.Fatalf("PlaceStacks length %d vs %d", len(a), len(b))
 	} else {
 		for i := range a {
@@ -351,7 +356,10 @@ func TestCheckObstaclesAndPlaceStacks(t *testing.T) {
 		}
 	}
 	// obstacle on the 1-stack anchor (86) -> moved, no obstacle used, distinct hexes
-	got = DefaultField.PlaceStacks("attacker", 3, FormationLoose, []Hex{86})
+	got, err = DefaultField.PlaceStacks("attacker", 3, FormationLoose, []Hex{86})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 3 {
 		t.Fatalf("len = %d", len(got))
 	}
@@ -361,5 +369,53 @@ func TestCheckObstaclesAndPlaceStacks(t *testing.T) {
 			t.Fatalf("placed hexes invalid: %v", got)
 		}
 		seen[h] = true
+	}
+}
+
+// TestPlaceStacksErrorsWhenFreeHexesRunOut is the minimal regression: a 5x3
+// field has 9 available hexes; blocking all but 2 leaves 2 free hexes and a
+// 3-stack side must return an error (side/needed/free), not silent Invalid or
+// duplicate hexes.
+func TestPlaceStacksErrorsWhenFreeHexesRunOut(t *testing.T) {
+	f, err := NewField(Geometry{Width: 5, Height: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var free []Hex
+	var obstacles []Hex
+	for i := 0; i < f.Size(); i++ {
+		h := Hex(i)
+		if !f.Available(h) {
+			continue
+		}
+		if len(free) < 2 {
+			free = append(free, h)
+		} else {
+			obstacles = append(obstacles, h)
+		}
+	}
+	if len(free) != 2 {
+		t.Fatalf("free hexes = %v", free)
+	}
+	got, err := f.PlaceStacks("attacker", 3, FormationLoose, obstacles)
+	if err == nil {
+		t.Fatalf("expected error, got positions %v", got)
+	}
+	if !errors.Is(err, ErrNoFreeHex) {
+		t.Fatalf("err = %v, want ErrNoFreeHex", err)
+	}
+	msg := err.Error()
+	for _, want := range []string{"attacker", "needs 3", "2 free"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("error %q missing %q", msg, want)
+		}
+	}
+	// 2 stacks fit exactly into the 2 free hexes
+	ok, err := f.PlaceStacks("attacker", 2, FormationLoose, obstacles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ok) != 2 || ok[0] == ok[1] {
+		t.Fatalf("positions = %v", ok)
 	}
 }

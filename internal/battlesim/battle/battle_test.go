@@ -3,6 +3,7 @@ package battle
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -412,5 +413,37 @@ func TestObstacleOnLargeField(t *testing.T) {
 				t.Fatalf("stack starts on obstacle %d", int(side))
 			}
 		}
+	}
+}
+
+// TestNewErrorsWhenStacksExceedFreeHexes: battle.New propagates the
+// PlaceStacks error (GH R1 follow-up) instead of silently placing a stack on
+// Invalid or on an occupied hex.
+func TestNewErrorsWhenStacksExceedFreeHexes(t *testing.T) {
+	f, err := hexgrid.NewField(hexgrid.Geometry{Width: 5, Height: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obstacles []hexgrid.Hex
+	freeSeen := 0
+	for i := 0; i < f.Size(); i++ {
+		h := hexgrid.Hex(i)
+		if !f.Available(h) {
+			continue
+		}
+		if freeSeen < 1 {
+			freeSeen++
+			continue
+		}
+		obstacles = append(obstacles, h)
+	}
+	_, err = New(Options{
+		SideA:     []SideSlot{{"1", 10}, {"1", 10}},
+		SideB:     []SideSlot{{"1", 10}},
+		Field:     f,
+		Obstacles: obstacles,
+	}, log.NewWriter(nil))
+	if err == nil || !errors.Is(err, hexgrid.ErrNoFreeHex) {
+		t.Fatalf("err = %v, want ErrNoFreeHex", err)
 	}
 }

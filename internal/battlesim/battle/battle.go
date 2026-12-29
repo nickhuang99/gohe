@@ -157,7 +157,10 @@ func New(opts Options, lw *log.Writer) (*Battle, error) {
 		{hexgrid.SideDefender, opts.SideB, opts.HeroB, opts.SpellsB, opts.FormationB, "defender"},
 	}
 	for _, sd := range sides {
-		positions := field.PlaceStacks(sd.sideName, len(sd.spec), sd.form, obstacles)
+		positions, perr := field.PlaceStacks(sd.sideName, len(sd.spec), sd.form, obstacles)
+		if perr != nil {
+			return nil, perr
+		}
 		for slot, item := range sd.spec {
 			cr, err := tbl.ByNameOrID(item.Creature)
 			if err != nil {
