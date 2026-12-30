@@ -1,24 +1,47 @@
 #!/usr/bin/env bash
-# gh-demo — reproducible one-command driver for the GH R6 demo
-# (devdoc/GH-demo-measured.md "GH demo 实测").
+# gh-demo — reproducible one-command driver for the GH R6/R7 demo
+# (devdoc/GH-demo-measured.md, devdoc/GH-R7-visual-demo.md).
 #
-#   bash scripts/gh-demo [map.h3m] [x y z]
+#   bash scripts/gh-demo [map.h3m] [x y z]        # ASCII + result line
+#   bash scripts/gh-demo                          # default: ASCII + PNG/GIF frames
+#
+# Outputs (default invocation, relative to the repository root):
+#   devdoc/gh-demo-out/frame0.png   battle start  (19x33 frame: obstacles #,
+#   devdoc/gh-demo-out/frame1.png   hero H, side A 'A' stacks, side B 'B'
+#   …                               stacks, corner winner=/rounds=/aliveA=/aliveB=)
+#   devdoc/gh-demo-out/demo.gif     the same frames animated
+# plus the ASCII grid + result line on stdout and one
+#   png <path> <bytes> sha256=<hex>
+# line per file, so two runs can be diffed byte for byte.
+#
+# The bin/h3sim binary is ALWAYS rebuilt when any Go source is newer than it
+# (a stale binary used to answer "unknown command gh-demo"); set GH_DEMO_REBUILD=1
+# to force a rebuild, or H3SIM=/path to use another binary.
 #
 # Default map: the Little Labyrinth .h3m committed under
 # internal/battlesim/ghdemo/testdata (a real 36x36 SoD map, 566 objects,
 # 2 heroes), so the demo runs on any clone with no external file. The
 # default hero is the first hero on the map carrying creatures with a
 # same-level MONSTER (Little Labyrinth: hero (28,30,z1)).
-#
-# Pass an explicit map path (and optional hero coordinates) to run the same
-# demo on another .h3m, e.g.:
-#   bash scripts/gh-demo /home/nick/workspace/h3m-raw/heroesportal/Adiado.h3m 8 31 0
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${H3SIM:-$ROOT/bin/h3sim}"
+
+# Rebuild when the binary is missing, older than any Go source, or asked to.
+needs_build=0
 if [ ! -x "$BIN" ]; then
+  needs_build=1
+elif [ "${GH_DEMO_REBUILD:-0}" = "1" ]; then
+  needs_build=1
+elif [ -n "$(find "$ROOT/cmd" "$ROOT/internal" -name '*.go' -newer "$BIN" -print -quit 2>/dev/null)" ]; then
+  needs_build=1
+fi
+if [ "$needs_build" = "1" ]; then
   ( cd "$ROOT" && CGO_ENABLED=0 go build -o "$BIN" ./cmd/h3sim )
 fi
+
 MAP="${1:-$ROOT/internal/battlesim/ghdemo/testdata/little-labyrinth.h3m}"
 if [ $# -gt 0 ]; then shift; fi
-exec "$BIN" gh-demo --map "$MAP" "$@"
+OUT="$ROOT/devdoc/gh-demo-out"
+mkdir -p "$OUT"
+exec "$BIN" gh-demo --map "$MAP" --png "$OUT" --gif "$OUT/demo.gif" "$@"
